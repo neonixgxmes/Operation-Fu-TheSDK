@@ -1,0 +1,19 @@
+[
+  {
+    "id": "tank-trouble",
+    "title": "Tank Trouble",
+    "cdnBase": "https://cdn.crazygames.com/TankTrouble/html5/",
+    "files": {
+      "index": "index.html",
+      "wasm": "Build/Build.wasm",
+      "data": "Build/Build.data"
+    },
+    "sdkCheckFunction": "$check_domain_lock",
+    "patchStrategy": "wasm-return-true"
+  },
+  {
+    "id": "derby-crash",
+    "title": "Derby Crash",
+    ...
+  }
+]
