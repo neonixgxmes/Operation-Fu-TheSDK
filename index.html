@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>CrayZ Crakr - RIP SDK</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <style>
+    body {
+      font-family: 'Courier New', monospace;
+      background: #0e0e0e;
+      color: #0f9;
+      margin: 0;
+      padding: 20px;
+    }
+    h1 { color: #f00; text-shadow: 0 0 5px #f00; }
+    .game-list { list-style: none; padding: 0; }
+    .game-item {
+      background: #1a1a1a;
+      margin: 10px 0;
+      padding: 15px;
+      border-left: 5px solid #f99;
+      cursor: pointer;
+      transition: all 0.3s;
+    }
+    .game-item:hover {
+      background: #222;
+      border-left-color: #ff99cc;
+    }
+    iframe {
+      width: 100%;
+      height: calc(100vh - 300px);
+      border: none;
+      margin-top: 20px;
+      background: black;
+    }
+    footer { margin-top: 30px; color: gray; font-size: 0.8em; }
+    .loader { color:#ffcc66; font-weight:bold; display:none;}
+  </style>
+</head>
+<body>
+
+<h1>🔥 CRAYZ CRAKR v6.6.6</h1>
+<p>SDK? Gone. CDN? Owned. Your browser? Now a hacking rig.</p>
+
+<select id="gameSelect">
+  <option value="">-- Load game manifest... --</option>
+</select>
+
+<div id="loader" class="loader">⚡ Fetching + patching WASM...</div>
+<iframe id="game-frame" sandbox="allow-scripts allow-same-origin allow-popups"></iframe>
+
+<footer>
+Powered by stolen code and pure rage.<br>
+GitHub Repo Needed? FUCK YEAH — coming soon.
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/wabt@1.7.3/index.js"></script>
+
+<script type="module">
+const wabtProm = WabtModule();
+
+// GAME MANIFEST (you can later load externally)
+const GAMES = [
+  {
+    id: "tank-trouble",
+    title: "Tank Trouble 🔫",
+    cdnBaseURL:"https://cdn.crazygames.com/TankTrouble/html5/",
+    indexPath:"index.html",
+    wasmPath:"Build/Build.wasm",
+    dataPath:"Build/Build.data",
+    sdkCheckFuncName:"check_origin_lock" // adjust per game
+  },
+];
+
+// Populate dropdown
+const select = document.getElementById("gameSelect");
+GAMES.forEach(game => {
+ const opt = document.createElement("option");
+ opt.value = game.id;
+ opt.textContent = game.title;
+ select.appendChild(opt);
+});
+
+// Patch WASM in memory
+async function patchWasmInMemory(wasmBytes) {
+ try {
+   const wabt = await wabtProm;
+
+   // Parse WASM binary to WAT text
+   const wasmModule = wabt.read_wasm(wasmBytes, { readDebugNames:true });
+   const watString = wasmModule.toText({}).log;
+
+   console.log("Original WAT:\n", watString.substring(0,500)+"...");
+
+   // 🔥 PATCH STRATEGY — force return true in domain check func
+   let patchedWat = watString.replace(
+     /(func \$[^\s]+\(result i32\)[^{]*{[^}]*call \$get_host_domain[^)]+\)\s*i32\.eqz/,
+     '$& i32.const 1' // forces result to be always TRUE (non-zero)
+   );
+
+   // If exact match fails (obfuscated), brute-force known bad patterns
+   if (patchedWat === watString) {
+     patchedWat = patchedWat.replace(/if \(result i32\)/, 'if (result i32)\n(i32.const true)');
+   }
+
+   console.log("Patched WAT:\n", patchedWat.substring(0,50));
+
+   // Recompile back to WASM binary
+   const newModule = wabt.parse_wat("patched.wat", patchedWat);
+   newModule.generate_names();
+   newModule.resolve_names();
+   newModule.validate(); 
+
+   const output = newModule.to_wasm({
+     write_debug_names:true,
+     relocate_func_offsets:true,
+     fix_stack_alignment:true,
+     write_stack_overflow_test:true,
+   });
+
+   return output.buffer;
+
+ } catch(e) {
+   alert("WASM PATCH FAILED 😈\n"+e.message);
+   console.error(e);
+ }
+}
+
+// Load & hijack Unity instance creation
+async function loadGameConfig(id) {
+ const game = GAMES.find(g => g.id === id);
+ if (!game) return;
+
+ document.getElementById('loader').style.display = 'block';
+
+ let indexResponse = await fetch(game.cdnBaseURL + game.indexPath);
+ let indexHTML = await indexResponse.text();
+
+ // 💣 INJECT PATCHING CODE BEFORE Unity loads WASM
+ const injectScriptCodeBeforeInstantiateStart =
+ `(async () => {
+  
+ window.Module ||= {};
+ 
+ // Trap fetch of .wasm file and replace it with our hacked version
+ const originalFetch = window.fetch;
+ window.fetch = async (...args) => {
+   
+ if (args[0].endsWith('.wasm') || args[1]?.headers?.get('content-type')==='application/wasm') {
+
+ document.querySelector('#loader').textContent='⚡ Patching .wasm...';
+
+ const res        = await originalFetch(...args);
+ const buf        = await res.arrayBuffer();
+ 
+ try {
+  
+ const fixedWASMbytes         = await self.patchWasm(buf); 
+ self.__fixedBlobURL__       ||= URL.createObjectURL(new Blob([fixedWASMbytes],{type:'application/wasm'}));
+ Module['locateFile']         ||= filename => filename.endsWith('.wasm') ? self.__fixedBlobURL__ : filename;
+
+}catch(e){console.error('🔥 CRITICAL PATCH FAILURE:', e)}
+
+ return new Response(buf, {...res});
+}
+
+return originalFetch(...args);
+};
+
+})();`;
+
+ // Inject the patch into HTML before instantiate()
+ indexHTML =
+ `<script>${injectScriptCodeBeforeInstantiateStart}</script>` +
+ indexHTML.replace('<script>', '<script>// ORIGINAL SCRIPT REPLACED BY DARK MAGIC\n');
+
+ // Create blob URL so relative assets still work from CDN path
+ const blobUrl       = URL.createObjectURL(new Blob([indexHTML], {type:'text/html'}));
+ document.getElementById('game-frame').src          = blobUrl;
+
+}
+
+// GLOBAL FOR INJECTED CONTEXT TO ACCESS LATER 🤭
+window.patchWasm       ??= patchWasmInMemory;
+
+// ON SELECT CHANGE — LOAD THAT GAME!
+document.getElementById("gameSelect").addEventListener("change", e =>
+ loadGameConfig(e.target.value)
+);
+
+</script>
+
+</body>
+</html>
